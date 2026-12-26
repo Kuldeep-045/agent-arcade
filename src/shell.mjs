@@ -2,6 +2,8 @@
 // Games only keep their own state and draw their board; see src/games/index.mjs for the game interface.
 import fs from 'node:fs';
 import { DIR, SIGNAL, BEST, PID } from './paths.mjs';
+import { ASK, Stage, WIPE, maybePictures } from './pixels.mjs';
+import { closeSound, play, soundLabel, toggleSound } from './sound.mjs';
 import { sponsorLine, refreshSponsor } from './sponsor.mjs';
 
 export const color = {
@@ -20,13 +22,14 @@ export const center = (text, w) => {
 const fit = (s, w) => s + ' '.repeat(Math.max(0, w - width(s)));
 
 // Best scores, one per game.
+const saveId = (g) => g.saveId || g.id;
 let best = {};
 try { best = JSON.parse(fs.readFileSync(BEST, 'utf8')); } catch {}
 function saveBest(game, score) {
-  const old = best[game.id];
+  const old = best[saveId(game)];
   const better = old === undefined || (game.better === 'lower' ? score < old : score > old);
   if (!better || (game.better !== 'lower' && score <= 0)) return false;
-  best[game.id] = score;
+  best[saveId(game)] = score;
   try { fs.writeFileSync(BEST, JSON.stringify(best)); } catch {}
   return true;
 }
@@ -75,26 +78,47 @@ export function run(games, startId) {
   let paused = false, over = false, record = false, timer;
   let goAt = 0; // a 3-2-1 countdown runs until this time before the game moves
 
+  let shown = { place: '', lines: [] }; // what is on the screen now
+  let stage = null; // set once the terminal says it can show images
+  let char = null; // size of one character in pixels
+  function clear() {
+    shown = { place: '', lines: [] };
+    if (stage) { stage.reset(); out.write(WIPE); }
+    out.write('\x1b[2J');
+  }
+
+  // Games ask for a sound by setting state.sound.
+  function hear() {
+    if (state?.sound) { play(state.sound); state.sound = null; }
+  }
+
   function countdown() {
     paused = false;
-    goAt = Date.now() + 3000;
+    goAt = game.turnBased ? 0 : Date.now() + 3000;
+  }
+
+  // Leaving mid-game still counts towards the best score (a 'lower wins' score only counts when finished).
+  function keepScore() {
+    if (mode === 'play' && !over && game.better !== 'lower') saveBest(game, game.score(state));
   }
 
   function start(g) {
+    keepScore();
     game = g;
-    state = g.start();
+    state = g.start(best[saveId(g)]);
     mode = 'play';
     paused = over = record = false;
     countdown();
-    out.write('\x1b[2J');
+    clear();
     loop();
   }
 
   function toMenu() {
+    keepScore();
     mode = 'menu';
     game = null;
     clearTimeout(timer);
-    out.write('\x1b[2J');
+    clear();
     draw();
   }
 
@@ -106,32 +130,54 @@ export function run(games, startId) {
     if (counting) delay = Math.min(100, goAt - Date.now()); // wake exactly when it hits zero
     else if (mode === 'play' && !paused && !over && !agent) {
       delay = game.tick(state, Date.now());
+      hear();
       if (state.over) {
         over = true;
         record = saveBest(game, game.score(state));
       }
     }
     draw();
+    if (!over && stage && game?.paint) delay = Math.min(delay, 33); // idle breathing and blinking
     timer = setTimeout(loop, over || paused || agent || mode === 'menu' ? 200 : Math.max(1, delay));
   }
 
-  function frame(title, rows, footer, overlay, note) {
-    const w = Math.max(...rows.map(width), 40);
+  // The largest board that fits: u is pixels per game cell.
+  function room() {
+    if (!stage || !game?.paint) return null;
+    const { w, h, max = 112 } = game.board;
+    const u = Math.min(max, Math.floor(((out.columns - 4) * char.w) / w), Math.floor(((out.rows - 5) * char.h) / h));
+    return u < 16 ? null : { u, cols: Math.ceil((w * u) / char.w), rows: Math.ceil((h * u) / char.h) };
+  }
+
+  // Over a picture, a message is a small card in the middle instead of a bar across the board.
+  const card = (text, style) => (style === color.note ? '\x1b[97;48;5;234m' : style) + center(text, 54) + color.reset;
+
+  function frame(title, rows, footer, overlay, note, pictures) {
+    const w = Math.max(...rows.map(width), 48); // wide enough for the pause message
     const lines = [title, '┌' + '─'.repeat(w) + '┐'];
     const mid = rows.length >> 1;
     const first = mid - (overlay ? overlay.lines.length >> 1 : 0);
     rows.forEach((r, y) => {
       const o = overlay ? overlay.lines[y - first] : undefined;
-      lines.push('│' + (o !== undefined ? overlay.style + center(o, w) + color.reset : fit(r, w)) + '│');
+      lines.push('│' + (o !== undefined ? (pictures ? center(card(o, overlay.style), w) : overlay.style + center(o, w) + color.reset) : fit(r, w)) + '│');
     });
-    lines.push('└' + '─'.repeat(w) + '┘', color.dim + footer + color.reset);
+    lines.push('└' + '─'.repeat(w) + '┘', color.dim + fit(footer, w + 2) + color.reset);
     if (out.columns < w + 2 || out.rows < lines.length) {
-      out.write(`\x1b[H\x1b[2JMake the window bigger (need ${w + 2}×${lines.length}).`);
+      clear();
+      out.write(`\x1b[HMake the window bigger (need ${w + 2}×${lines.length}).`);
       return;
     }
     // Centered in the window, so it sits in the middle of a popup.
     const top = Math.max(0, (out.rows - lines.length) >> 1), left = Math.max(0, (out.columns - w - 2) >> 1);
-    out.write(lines.map((l, i) => `\x1b[${top + i + 1};${left + 1}H` + l + '\x1b[0m').join(''));
+    // Only lines that changed are sent, inside synchronized output (2026) so each frame appears whole:
+    // light enough for smooth animation in any terminal.
+    const place = `${top},${left},${w}`;
+    if (shown.place !== place) shown = { place, lines: [] };
+    const changed = lines.map((l, i) => (shown.lines[i] === l ? '' : `\x1b[${top + i + 1};${left + 1}H` + l + (i ? '\x1b[0m' : '\x1b[0m\x1b[K'))).join('');
+    shown.lines = lines;
+    // Skip pictures while the terminal is still busy with earlier ones, rather than fall behind.
+    const drawn = pictures && !out.writableNeedDrain ? stage.frame(top + 3, left + 2 + ((w - pictures.cols) >> 1), pictures.paint) : '';
+    if (changed || drawn) out.write('\x1b[?2026h' + changed + drawn + '\x1b[?2026l');
     // The sponsor line sits under the footer, centered in the window, never wider than it.
     if (note && out.rows > top + lines.length + 1) {
       const text = note.length > out.columns - 2 ? note.slice(0, out.columns - 3) + '…' : note;
@@ -151,25 +197,31 @@ export function run(games, startId) {
       const rows = [''];
       games.forEach((g, i) => {
         const sel = i === pick;
-        rows.push(`${sel ? color.inverse : ''} ${sel ? '▶' : ' '} ${fit(g.name, 14)}${color.reset} ${color.dim}${fit(g.blurb, 30)}${color.reset} best ${showScore(g, best[g.id])} `);
+        rows.push(`${sel ? color.inverse : ''} ${sel ? '▶' : ' '} ${fit(g.name, 14)}${color.reset} ${color.dim}${fit(g.blurb, 30)}${color.reset} best ${showScore(g, best[saveId(g)])} `);
       });
       rows.push('');
       while (rows.length < 8) rows.push('');
-      frame(`${color.bold} AGENT ARCADE${color.reset}  ${color.dim}play while your AI works${color.reset}`, rows, ' ↑↓ choose · Enter play · q quit', agentOverlay(), sponsorLine());
+      frame(`${color.bold} AGENT ARCADE${color.reset}  ${color.dim}play while your AI works${color.reset}`, rows, ` ↑↓ choose · Enter play · q quit${soundLabel() && ` · s ${soundLabel()}`}`, agentOverlay(), sponsorLine());
       return;
     }
     let overlay = agentOverlay();
     const score = game.score(state);
     if (!overlay && over) overlay = { style: color.banner, lines: ['', record ? `New best: ${showScore(game, score)}!` : `Game over: ${showScore(game, score)}`, 'r: again   m: menu   q: quit', ''] };
-    else if (!overlay && paused) overlay = { style: color.note, lines: ['', 'Paused', 'Esc: resume   r: restart   m: menu   q: quit', ''] };
+    else if (!overlay && paused) overlay = { style: color.note, lines: ['', 'Paused', 'Esc: resume   r: restart   m: menu   q: quit', soundLabel() && `s: ${soundLabel()}`, ''] };
     else if (!overlay && Date.now() < goAt) overlay = { style: color.note, lines: ['', `${Math.ceil((goAt - Date.now()) / 1000)}`, 'get ready…', ''] };
-    const extra = game.status ? '   ' + game.status(state) : '';
-    frame(`${color.bold} ${game.name.toUpperCase()}${color.reset}   score ${color.bold}${showScore(game, score)}${color.reset}   best ${showScore(game, best[game.id])}${extra}`,
-      game.draw(state), ` ${game.help} · Esc pause`, overlay, over ? sponsorLine() : null); // never during play
+    const big = room();
+    let extra = game.status ? '   ' + game.status(state) : '';
+    if (width(extra) + 45 > out.columns) extra = '   ' + extra.split('   ').at(-1); // a narrow window: only the last part
+    frame(`${color.bold} ${game.name.toUpperCase()}${color.reset}   score ${color.bold}${showScore(game, score)}${color.reset}   best ${showScore(game, best[saveId(game)])}${extra}`,
+      big ? Array(big.rows).fill(' '.repeat(big.cols)) : game.draw(state), ` ${game.help} · Esc pause`, overlay, over ? sponsorLine() : null, // never during play
+      big && { cols: big.cols, paint: (st) => game.paint(state, Date.now(), big.u, st) });
   }
 
   function quit() {
+    closeSound();
+    keepScore();
     clearTimeout(timer);
+    if (stage) out.write(WIPE);
     out.write('\x1b[0m\x1b[?1004l\x1b[?25h\x1b[?1049l');
     try { fs.unlinkSync(PID); } catch {}
     process.stdin.setRawMode(false);
@@ -181,12 +233,14 @@ export function run(games, startId) {
     if (k === 'focus') return;
     if (k === 'blur') { if (mode === 'play' && !over) paused = true; return; } // clicked away: pause
     if (agent) {
-      if (Date.now() - agentAt < 700) return;
+      // Mid-typing keys were meant for the game: wait for a 0.7 s gap before q or c counts.
+      if (Date.now() - agentAt < 700) { agentAt = Date.now(); return; }
       if (k === 'q') quit();
       else if (k === 'c' || k === 'esc') { agent = null; if (mode === 'play' && !over) countdown(); }
       else if (k === 'm') { agent = null; toMenu(); }
       return;
     }
+    if (k === 's' && (mode === 'menu' || paused)) { toggleSound(); return; }
     if (mode === 'menu') {
       if (k === 'up' || k === 'k') pick = (pick + games.length - 1) % games.length;
       else if (k === 'down' || k === 'j') pick = (pick + 1) % games.length;
@@ -202,7 +256,12 @@ export function run(games, startId) {
       return;
     }
     if (k === 'esc') paused = true;
-    else game.key(state, k);
+    else if (k === ' ' && Date.now() < goAt) return; // don't drop a block during the countdown
+    else {
+      game.key(state, k);
+      hear();
+      if (game.turnBased) loop(); // show the move now, not at the next tick
+    }
   }
 
   out.write('\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[2J'); // alt screen, no cursor, focus reports (1004)
@@ -210,11 +269,21 @@ export function run(games, startId) {
   fs.writeFileSync(PID, String(process.pid));
   process.stdin.setRawMode(true);
   process.stdin.setEncoding('utf8');
+  if (maybePictures()) out.write(ASK);
+  let canShow = false;
+  // Takes the terminal's answers to ASK out of the input; the rest is keys.
+  const answers = (data) => data
+    .replace(/\x1b_G([^\x1b]*)\x1b\\/g, (_, a) => { if (a.endsWith(';OK')) canShow = true; return ''; })
+    .replace(/\x1b\[6;(\d+);(\d+)t/g, (_, h, w) => {
+      if (canShow && +w && +h && (char?.w !== +w || char.h !== +h)) { char = { w: +w, h: +h }; clear(); stage = new Stage(char.w, char.h); }
+      return '';
+    });
   process.stdin.on('data', (data) => {
+    data = answers(data);
     for (const k of keys(data)) onKey(k);
     draw();
   });
-  out.on('resize', () => { out.write('\x1b[2J'); draw(); });
+  out.on('resize', () => { if (stage) out.write('\x1b[16t'); clear(); draw(); }); // the font size may have changed too
   process.on('SIGTERM', quit);
   process.on('SIGHUP', quit);
 

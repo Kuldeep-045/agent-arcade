@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import games from '../src/games/index.mjs';
-import { DIR, SIGNAL } from '../src/paths.mjs';
+import { DIR, SIGNAL, PID } from '../src/paths.mjs';
 
 const CLI = fs.realpathSync(fileURLToPath(import.meta.url));
 // AGENT_ARCADE_SEED makes the games' randomness repeatable (for the README demo and tests).
@@ -44,6 +44,12 @@ else if (cmd === 'notify') {
   // Codex passes a JSON blob as the argument, which counts as "done".
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(SIGNAL, arg === 'ask' ? 'ask\n' : 'done\n');
+  // Run by hand, say what happened; hooks aren't a terminal, so they stay silent.
+  if (process.stdout.isTTY) {
+    let open = false;
+    try { process.kill(Number(fs.readFileSync(PID, 'utf8')), 0); open = true; } catch {}
+    console.log(open ? 'Sent: the banner is showing in your game.' : 'No game is open, so there is nowhere to show the banner. Start one first: agent-arcade');
+  }
 } else if (games.some((g) => g.id === cmd)) (await import('../src/shell.mjs')).run(games, cmd);
 else {
   console.error(`Unknown command: ${cmd}\n\n${HELP}`);

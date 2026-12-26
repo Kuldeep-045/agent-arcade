@@ -86,7 +86,7 @@ export default {
         line += ' '.repeat(w.x - at) + col.typed + w.text.slice(0, done) + tone + w.text.slice(done) + col.reset;
         at = w.x + w.text.length;
       }
-      return line;
+      return line + ' '.repeat(W - at); // full width, so the board never changes size
     });
   },
 

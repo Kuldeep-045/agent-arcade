@@ -13,7 +13,13 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Kuldeep-045/agent-arcade/main/assets/demo.gif" alt="Playing Snake in the terminal until a banner says: Your AI is done!" width="760">
+  <img src="https://raw.githubusercontent.com/Kuldeep-045/agent-arcade/main/assets/slime.gif" alt="Slime squish: a green slime slides through a firelit dungeon, squashing thin to fit the gaps" width="760"><br>
+  <sub>Slime squish, one of five games, drawn with real pixels inside the terminal (Ghostty).</sub>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Kuldeep-045/agent-arcade/main/assets/demo.gif" alt="Playing Snake until a banner says: Your AI is done!" width="560"><br>
+  <sub>When your AI finishes, the game pauses and tells you.</sub>
 </p>
 
 Claude Code and Codex can take minutes on a task. Instead of staring at a spinner or wandering off to another tab and forgetting to come back, play a quick round right there, and get pulled back the moment your agent is done.
@@ -22,7 +28,8 @@ Claude Code and Codex can take minutes on a task. Instead of staring at a spinne
 - **Never costs you a game.** It pauses on the banner, and whenever you click away.
 - **Opens beside your agent.** A popup or split next to Claude Code, with one command.
 - **Works with Claude Code and Codex**, and any other agent that can run a command.
-- **Tiny and private.** No dependencies, no account, no tracking. Your scores stay on your computer.
+- **Five games.** Slime squish (300 levels), Block drop, 2048, Type racer and Snake.
+- **Small and private.** No dependencies, no account, no tracking. Your scores stay on your computer.
 
 ## Getting started
 
@@ -78,7 +85,7 @@ Start a task in your agent, then open the arcade:
 |---|---|
 | Inside Claude Code | type `/arcade` |
 | Any terminal tab | run `agent-arcade` |
-| Straight into a game | run `agent-arcade snake` |
+| Straight into a game | run `agent-arcade slime` (or `blocks`, `2048`, `typer`, `snake`) |
 
 When the banner pops up, press **q** to get back to work, or **c** to keep playing.
 
@@ -91,8 +98,9 @@ When the banner pops up, press **q** to get back to work, or **c** to keep playi
 | ↑ ↓ ← → or W A S D | move |
 | Esc | pause; then **r** restart · **m** menu · **q** quit |
 | q / c | on the AI banner: back to work / keep playing |
+| s | sound on / off, on the menu or pause screen |
 
-The game also pauses by itself when you click away from it. Every start, restart and resume gives you a **3-2-1 countdown**, so you're never caught off guard.
+The game also pauses by itself when you click away from it. Games that move on their own give you a **3-2-1 countdown** on every start and resume, so you're never caught off guard. Your best score is kept even if you leave mid-game.
 
 ## Where it opens
 
@@ -127,13 +135,24 @@ agent-arcade notify ask    # red: "Your AI needs your input!"
 
 | Game | |
 |---|---|
+| 🟢 **Slime squish** | Slide until you hit a wall. Every hit squashes the slime tall or flat, so use it to squeeze from chamber to chamber and out of the exit. 300 levels, each checked by a solver. `u` undo, `r` restart, `p`/`n` previous and next level. |
+| 🧱 **Block drop** | Steer the falling blocks and fill whole rows. ↑ turns, Space drops. |
+| 🔢 **2048** | Slide the tiles, merge equal ones. |
+| ⌨️ **Type racer** | Type the falling code words before they land. |
 | 🐍 **Snake** | Eat, grow, don't hit the walls or yourself. Speeds up as you score. |
 
-More are on the way.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Kuldeep-045/agent-arcade/main/assets/more.png" alt="Block drop, 2048 and Type racer" width="760">
+</p>
+
+### Graphics and sound
+
+- **Slime squish uses real graphics in terminals that can show images** (Ghostty; kitty and WezTerm should work too). Everywhere else, and inside tmux, it draws a simpler version with coloured blocks. `AGENT_ARCADE_GRAPHICS=off` always uses the simple one.
+- **It has soft sound effects** on macOS, and on Linux with `paplay`. Press `s` on the menu or pause screen to turn them off, or set `AGENT_ARCADE_SOUND=off`.
 
 ### Add a game
 
-Each game is one small file in [`src/games/`](src/games). The shell gives it the menu, the AI banners, pausing and best scores for free; the game only keeps its own state and draws its board. The interface is documented at the top of [`src/games/index.mjs`](src/games/index.mjs), and [`snake.mjs`](src/games/snake.mjs) is a complete example in about 60 lines. Pull requests are welcome!
+Each game is one small file in [`src/games/`](src/games). The shell gives it the menu, the AI banners, pausing and best scores for free; the game only keeps its own state and draws its board. The interface is documented at the top of [`src/games/index.mjs`](src/games/index.mjs), and [`snake.mjs`](src/games/snake.mjs) is a complete example in about 60 lines. For real graphics and sound, see [`slime.mjs`](src/games/slime.mjs). Pull requests are welcome!
 
 ## Sponsor line
 
@@ -159,7 +178,7 @@ Claude Code / Codex ──finishes──▶ agent-arcade notify ──▶ ~/.age
                        the game checks it a few times a second ◀─┘ → pause, beep, banner
 ```
 
-Best scores live in `~/.agent-arcade/best.json`. That folder is all agent-arcade keeps; scores and play never leave your computer.
+Best scores live in `~/.agent-arcade/best.json`. That folder is all agent-arcade keeps (sounds are made on the fly in a temporary folder and removed when you quit); scores and play never leave your computer.
 
 ## Uninstall
 
