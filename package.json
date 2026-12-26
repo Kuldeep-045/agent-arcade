@@ -1,6 +1,6 @@
 {
   "name": "agent-arcade",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Five small terminal games to play while your AI coding agent (Claude Code, Codex) works, including a 300-level slime puzzle. A banner pops up when it's done.",
   "author": "Skynett Games",
   "repository": {

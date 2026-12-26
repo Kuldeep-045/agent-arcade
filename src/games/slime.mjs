@@ -123,6 +123,7 @@ export default {
   help: 'arrows · u undo · r restart · p/n level',
   turnBased: true,
   saveId: 'slime-levels',
+  saveOften: true, // the score is your progress, so keep it even if the terminal dies
 
   // Picks up at the first level not yet escaped; after the last one, from the beginning.
   start(best = 0) {

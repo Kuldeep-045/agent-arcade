@@ -131,6 +131,7 @@ export function run(games, startId) {
     else if (mode === 'play' && !paused && !over && !agent) {
       delay = game.tick(state, Date.now());
       hear();
+      if (game.saveOften) keepScore();
       if (state.over) {
         over = true;
         record = saveBest(game, game.score(state));

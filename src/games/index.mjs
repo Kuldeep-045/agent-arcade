@@ -3,6 +3,7 @@
 // A game is an object:
 //   id, name, blurb     id for scores and `agent-arcade <id>`; name and a short line for the menu
 //   saveId              optional: a new name for its best score, when old scores no longer fit
+//   saveOften           optional: true to save the score as it grows, not only when leaving
 //   help                controls shown under the board, e.g. 'arrows move'
 //   better, unit        'higher' (default) or 'lower' score wins; unit appended to scores, e.g. 'ms'
 //   start(best)         returns a fresh state; best is the best score so far, for games that pick up where you left off
